@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>近くの図書館を探す</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", sans-serif;
+      background: #f0f4f8;
+      color: #1a202c;
+      height: 100dvh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    header {
+      background: #2b6cb0;
+      color: white;
+      padding: 14px 20px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      box-shadow: 0 2px 8px rgba(0,0,0,.2);
+      flex-shrink: 0;
+    }
+    header svg { flex-shrink: 0; }
+    header h1 { font-size: 1.15rem; font-weight: 700; }
+
+    .search-bar {
+      background: white;
+      padding: 12px 16px;
+      display: flex;
+      gap: 8px;
+      flex-shrink: 0;
+      box-shadow: 0 1px 4px rgba(0,0,0,.1);
+    }
+    .search-bar input {
+      flex: 1;
+      border: 1.5px solid #cbd5e0;
+      border-radius: 8px;
+      padding: 8px 12px;
+      font-size: 0.95rem;
+      outline: none;
+      transition: border-color .2s;
+    }
+    .search-bar input:focus { border-color: #2b6cb0; }
+    .btn {
+      padding: 8px 16px;
+      border: none;
+      border-radius: 8px;
+      font-size: 0.9rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background .15s, transform .1s;
+      white-space: nowrap;
+    }
+    .btn:active { transform: scale(.97); }
+    .btn-primary { background: #2b6cb0; color: white; }
+    .btn-primary:hover { background: #2c5282; }
+    .btn-geo { background: #38a169; color: white; }
+    .btn-geo:hover { background: #2f855a; }
+    .btn:disabled { opacity: .5; cursor: not-allowed; }
+
+    .main {
+      flex: 1;
+      display: flex;
+      overflow: hidden;
+    }
+
+    #map {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .sidebar {
+      width: 340px;
+      flex-shrink: 0;
+      display: flex;
+      flex-direction: column;
+      background: white;
+      border-left: 1px solid #e2e8f0;
+      overflow: hidden;
+    }
+
+    .sidebar-header {
+      padding: 12px 16px;
+      background: #ebf8ff;
+      border-bottom: 1px solid #bee3f8;
+      font-size: 0.85rem;
+      color: #2b6cb0;
+      font-weight: 600;
+    }
+
+    .library-list {
+      flex: 1;
+      overflow-y: auto;
+    }
+
+    .library-item {
+      padding: 14px 16px;
+      border-bottom: 1px solid #f0f4f8;
+      cursor: pointer;
+      transition: background .15s;
+    }
+    .library-item:hover { background: #f7fafc; }
+    .library-item.active { background: #ebf8ff; border-left: 3px solid #2b6cb0; }
+
+    .library-name {
+      font-weight: 700;
+      font-size: 0.95rem;
+      margin-bottom: 4px;
+      color: #1a202c;
+    }
+    .library-address {
+      font-size: 0.8rem;
+      color: #718096;
+      line-height: 1.4;
+    }
+    .library-distance {
+      display: inline-block;
+      margin-top: 6px;
+      font-size: 0.78rem;
+      background: #2b6cb0;
+      color: white;
+      border-radius: 99px;
+      padding: 2px 10px;
+    }
+    .library-category {
+      display: inline-block;
+      margin-top: 6px;
+      margin-left: 4px;
+      font-size: 0.78rem;
+      background: #e2e8f0;
+      color: #4a5568;
+      border-radius: 99px;
+      padding: 2px 10px;
+    }
+
+    .empty-state {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      height: 100%;
+      gap: 12px;
+      color: #a0aec0;
+      padding: 32px;
+      text-align: center;
+    }
+    .empty-state svg { opacity: .4; }
+    .empty-state p { font-size: 0.9rem; line-height: 1.6; }
+
+    .loading {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      height: 100%;
+      gap: 14px;
+      color: #4a5568;
+    }
+    .spinner {
+      width: 36px; height: 36px;
+      border: 4px solid #e2e8f0;
+      border-top-color: #2b6cb0;
+      border-radius: 50%;
+      animation: spin .7s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .toast {
+      position: fixed;
+      bottom: 24px;
+      left: 50%;
+      transform: translateX(-50%) translateY(60px);
+      background: #c53030;
+      color: white;
+      padding: 10px 20px;
+      border-radius: 8px;
+      font-size: 0.88rem;
+      box-shadow: 0 4px 12px rgba(0,0,0,.2);
+      transition: transform .3s;
+      z-index: 9999;
+      white-space: nowrap;
+    }
+    .toast.show { transform: translateX(-50%) translateY(0); }
+
+    @media (max-width: 640px) {
+      .main { flex-direction: column-reverse; }
+      .sidebar { width: 100%; height: 260px; border-left: none; border-top: 1px solid #e2e8f0; }
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/>
+    <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>
+  </svg>
+  <h1>近くの図書館を探す</h1>
+</header>
+
+<div class="search-bar">
+  <input type="text" id="cityInput" placeholder="市区町村名で検索（例: 渋谷区）" />
+  <button class="btn btn-primary" id="searchBtn" onclick="searchByCity()">検索</button>
+  <button class="btn btn-geo" id="geoBtn" onclick="searchByGeo()">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="display:inline;vertical-align:middle;margin-right:4px">
+      <circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>
+    </svg>現在地
+  </button>
+</div>
+
+<div class="main">
+  <div id="map"></div>
+  <div class="sidebar">
+    <div class="sidebar-header" id="sidebarHeader">図書館リスト</div>
+    <div class="library-list" id="libraryList">
+      <div class="empty-state">
+        <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+          <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/>
+          <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>
+        </svg>
+        <p>「現在地」ボタンか<br>市区町村名で検索してください</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const APPKEY = '966581f8d125792622fc667c00b47b5d';
+const CATEGORY_LABELS = {
+  SMALL: '小図書館', MEDIUM: '図書館', LARGE: '大図書館',
+  UNIV: '大学図書館', SPECIAL: '専門図書館', BM: '移動図書館'
+};
+
+let map, markers = [], activeIdx = -1;
+
+// --- Map init ---
+map = L.map('map').setView([35.6812, 139.7671], 12);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+  maxZoom: 19
+}).addTo(map);
+
+// --- Icon ---
+function makeIcon(active) {
+  return L.divIcon({
+    className: '',
+    html: `<div style="
+      width:32px;height:32px;border-radius:50% 50% 50% 0;
+      background:${active ? '#c53030' : '#2b6cb0'};
+      border:3px solid white;
+      box-shadow:0 2px 6px rgba(0,0,0,.3);
+      transform:rotate(-45deg);
+    "></div>`,
+    iconSize: [32, 32],
+    iconAnchor: [16, 32],
+    popupAnchor: [0, -34]
+  });
+}
+
+// --- Geocode via Nominatim ---
+async function geocodeCity(city) {
+  const url = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(city + ' 日本')}&format=json&limit=1`;
+  const res = await fetch(url, { headers: { 'Accept-Language': 'ja' } });
+  const data = await res.json();
+  if (!data.length) throw new Error('地名が見つかりませんでした');
+  return { lat: parseFloat(data[0].lat), lon: parseFloat(data[0].lon) };
+}
+
+// --- CALIL library API ---
+async function fetchLibraries(params) {
+  const q = new URLSearchParams({ appkey: APPKEY, format: 'json', callback: 'calilCb', ...params });
+  return new Promise((resolve, reject) => {
+    const name = 'calilCb';
+    const id = 'calil_jsonp_' + Date.now();
+    window[name] = (data) => { resolve(data); delete window[name]; document.getElementById(id)?.remove(); };
+    const s = document.createElement('script');
+    s.id = id;
+    s.src = `https://api.calil.jp/library?${q}`;
+    s.onerror = () => reject(new Error('APIエラー'));
+    document.head.appendChild(s);
+    setTimeout(() => reject(new Error('タイムアウト')), 10000);
+  });
+}
+
+// --- Distance (km) ---
+function dist(lat1, lon1, lat2, lon2) {
+  const R = 6371, dLat = (lat2-lat1)*Math.PI/180, dLon = (lon2-lon1)*Math.PI/180;
+  const a = Math.sin(dLat/2)**2 + Math.cos(lat1*Math.PI/180)*Math.cos(lat2*Math.PI/180)*Math.sin(dLon/2)**2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+}
+
+// --- Render results ---
+function renderLibraries(libs, center) {
+  markers.forEach(m => m.remove());
+  markers = [];
+  activeIdx = -1;
+
+  const list = document.getElementById('libraryList');
+  const header = document.getElementById('sidebarHeader');
+
+  if (!libs.length) {
+    list.innerHTML = '<div class="empty-state"><p>図書館が見つかりませんでした</p></div>';
+    header.textContent = '0件';
+    return;
+  }
+
+  // add distance & sort
+  libs = libs.map(l => ({
+    ...l,
+    _dist: (l.geocode && center)
+      ? dist(center.lat, center.lon, parseFloat(l.geocode.split(',')[1]), parseFloat(l.geocode.split(',')[0]))
+      : null
+  })).sort((a, b) => (a._dist ?? 999) - (b._dist ?? 999));
+
+  header.textContent = `${libs.length}件の図書館`;
+
+  list.innerHTML = '';
+  const bounds = [];
+
+  libs.forEach((lib, i) => {
+    const [lng, lat] = (lib.geocode || '').split(',').map(Number);
+    const hasCoord = !isNaN(lat) && !isNaN(lng);
+
+    // list item
+    const item = document.createElement('div');
+    item.className = 'library-item';
+    item.dataset.idx = i;
+    const distLabel = lib._dist != null ? `<span class="library-distance">${lib._dist < 1 ? Math.round(lib._dist*1000)+'m' : lib._dist.toFixed(1)+'km'}</span>` : '';
+    const catLabel = `<span class="library-category">${CATEGORY_LABELS[lib.category] || lib.category || ''}</span>`;
+    item.innerHTML = `
+      <div class="library-name">${lib.formal || lib.short || '不明'}</div>
+      <div class="library-address">${lib.address || ''}</div>
+      ${distLabel}${catLabel}
+    `;
+    item.onclick = () => selectLibrary(i, libs, true);
+    list.appendChild(item);
+
+    // marker
+    if (hasCoord) {
+      const marker = L.marker([lat, lng], { icon: makeIcon(false) })
+        .addTo(map)
+        .bindPopup(`<strong>${lib.formal || lib.short}</strong><br>${lib.address || ''}`);
+      marker.on('click', () => selectLibrary(i, libs, false));
+      markers.push(marker);
+      bounds.push([lat, lng]);
+    } else {
+      markers.push(null);
+    }
+  });
+
+  if (bounds.length) map.fitBounds(bounds, { padding: [40, 40], maxZoom: 14 });
+
+  // store for later
+  list._libs = libs;
+}
+
+function selectLibrary(i, libs, panMap) {
+  // reset previous
+  document.querySelectorAll('.library-item').forEach(el => el.classList.remove('active'));
+  if (markers[activeIdx]) markers[activeIdx].setIcon(makeIcon(false));
+
+  activeIdx = i;
+  const item = document.querySelector(`.library-item[data-idx="${i}"]`);
+  if (item) { item.classList.add('active'); item.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }
+  if (markers[i]) {
+    markers[i].setIcon(makeIcon(true));
+    if (panMap) map.panTo(markers[i].getLatLng());
+    markers[i].openPopup();
+  }
+}
+
+// --- Search functions ---
+async function searchByCity() {
+  const city = document.getElementById('cityInput').value.trim();
+  if (!city) { showToast('市区町村名を入力してください'); return; }
+  setLoading(true);
+  try {
+    const coord = await geocodeCity(city);
+    const libs = await fetchLibraries({ geocode: `${coord.lon},${coord.lat}`, limit: 30 });
+    renderLibraries(libs, { lat: coord.lat, lon: coord.lon });
+  } catch(e) {
+    showToast(e.message);
+  } finally {
+    setLoading(false);
+  }
+}
+
+async function searchByGeo() {
+  if (!navigator.geolocation) { showToast('位置情報がサポートされていません'); return; }
+  setLoading(true);
+  navigator.geolocation.getCurrentPosition(async (pos) => {
+    const { latitude: lat, longitude: lon } = pos.coords;
+    try {
+      const libs = await fetchLibraries({ geocode: `${lon},${lat}`, limit: 30 });
+      // add current location marker
+      L.circleMarker([lat, lon], { radius: 8, color: '#38a169', fillColor: '#38a169', fillOpacity: 1, weight: 3 })
+        .addTo(map).bindPopup('現在地').openPopup();
+      renderLibraries(libs, { lat, lon });
+    } catch(e) {
+      showToast(e.message);
+    } finally {
+      setLoading(false);
+    }
+  }, (e) => {
+    showToast('位置情報の取得に失敗しました');
+    setLoading(false);
+  });
+}
+
+function setLoading(on) {
+  const list = document.getElementById('libraryList');
+  const header = document.getElementById('sidebarHeader');
+  document.getElementById('searchBtn').disabled = on;
+  document.getElementById('geoBtn').disabled = on;
+  if (on) {
+    header.textContent = '検索中...';
+    list.innerHTML = '<div class="loading"><div class="spinner"></div><span>図書館を探しています…</span></div>';
+  }
+}
+
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 3000);
+}
+
+// Enter key on input
+document.getElementById('cityInput').addEventListener('keydown', e => { if (e.key === 'Enter') searchByCity(); });
+</script>
+</body>
+</html>
